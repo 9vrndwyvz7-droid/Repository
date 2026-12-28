@@ -269,23 +269,25 @@ dialog h3{margin:0 0 16px;font-size:22px;font-weight:900;font-style:italic;text-
       <h2>Apple Santé</h2>
       <label class="health-toggle" for="health-auto-toggle">
         <span class="grow">
-          <span class="t">Envoi automatique dans Apple Santé</span>
-          <span class="d">À la fin d’une séance ou d’une course, le raccourci s’ouvre tout seul,
-          puis tu reviens dans Fonte &amp; Piste. Désactive pour revenir au bouton manuel.</span>
+          <span class="t">Envoi automatique dans Apple Santé (muscu uniquement)</span>
+          <span class="d">À la fin d’une séance de muscu, le raccourci s’ouvre tout seul,
+          puis tu reviens dans Fonte &amp; Piste. Les courses ne sont jamais envoyées :
+          ta montre les enregistre déjà dans Santé. Désactive pour revenir au bouton manuel.</span>
         </span>
         <input type="checkbox" id="health-auto-toggle" checked>
       </label>
       <div class="health-help">
-        <p class="health-warning"><b>⚠️ À faire avant ta première séance :</b> crée les deux
-        raccourcis ci-dessous. Sinon, l’envoi automatique affichera une erreur iOS
+        <p class="health-warning"><b>⚠️ À faire avant ta première séance :</b> crée le
+        raccourci ci-dessous. Sinon, l’envoi automatique affichera une erreur iOS
         « raccourci introuvable » à la fin de la séance.</p>
-        <p>Envoi automatique activé : rien à taper après <b style="color:var(--chalk)">Terminer</b>
-        ou <b style="color:var(--chalk)">Fait</b>, l’appli Raccourcis s’ouvre un instant puis
-        Fonte &amp; Piste revient. Une séance déjà envoyée n’est jamais renvoyée automatiquement ;
-        le renvoi volontaire reste possible depuis l’historique.</p>
-        <p><b style="color:var(--chalk)">Création unique, dans l’app Raccourcis :</b> crée deux raccourcis,
-        nommés exactement <code>Fonte &amp; Piste Muscu</code> et <code>Fonte &amp; Piste Course</code>.
-        Dans chacun, ajoute les actions dans cet ordre :</p>
+        <p>Envoi automatique activé : rien à taper après <b style="color:var(--chalk)">Terminer</b>,
+        l’appli Raccourcis s’ouvre un instant puis Fonte &amp; Piste revient. Une séance déjà
+        envoyée n’est jamais renvoyée automatiquement ; le renvoi volontaire reste possible
+        depuis l’historique. <b style="color:var(--chalk)">La course n’est pas envoyée dans
+        Santé par l’appli</b> : ta montre s’en charge déjà, pas de doublon.</p>
+        <p><b style="color:var(--chalk)">Création unique, dans l’app Raccourcis :</b> crée un seul
+        raccourci, nommé exactement <code>Fonte &amp; Piste Muscu</code>.
+        Ajoute les actions dans cet ordre :</p>
         <ol>
           <li><b>Obtenir le dictionnaire à partir de l’entrée</b>, avec comme entrée
             <b>Entrée du raccourci</b>.</li>
@@ -294,12 +296,9 @@ dialog h3{margin:0 0 16px;font-size:22px;font-weight:900;font-style:italic;text-
           <li><b>Obtenir la valeur du dictionnaire</b> pour la clé <code>dateISO</code>, puis
             <b>Obtenir les dates à partir de l’entrée</b>, puis <b>Définir une variable</b>
             nommée <code>DateDebut</code>.</li>
-          <li>Pour le raccourci Course seulement : <b>Obtenir la valeur du dictionnaire</b> pour
-            <code>distanceKm</code>, puis <b>Définir une variable</b> nommée <code>Distance</code>.</li>
-          <li><b>Enregistrer un entraînement</b> : type <b>Musculation traditionnelle</b> dans le
-            raccourci Muscu, <b>Course à pied</b> dans le raccourci Course ; date de début
-            <code>DateDebut</code> ; durée <code>Duree</code> en <b>minutes</b> ; distance
-            <code>Distance</code> en <b>kilomètres</b> pour la course ; calories laissées vides.</li>
+          <li><b>Enregistrer un entraînement</b> : type <b>Musculation traditionnelle</b> ;
+            date de début <code>DateDebut</code> ; durée <code>Duree</code> en <b>minutes</b> ;
+            calories laissées vides.</li>
         </ol>
         <p>Au premier envoi, iOS peut demander l’autorisation d’écrire dans Santé : accepte-la.
         Les calories ne sont pas envoyées par Fonte &amp; Piste.</p>
@@ -552,14 +551,14 @@ $('#tab-muscu').onclick = () => showTab('muscu');
 $('#tab-course').onclick = () => showTab('course');
 
 
-/* ---------- Pont Apple Santé via Raccourcis iOS ----------
+/* ---------- Pont Apple Santé via Raccourcis iOS (muscu uniquement) ----------
    Une PWA Safari ne peut pas écrire directement dans HealthKit. On ouvre donc
-   un raccourci iOS avec un petit JSON en texte. Deux raccourcis distincts
-   (muscu / course) permettent de fixer le type d'entraînement dans l'action
-   « Enregistrer un entraînement », plus fiable qu'un type variable. */
+   un raccourci iOS avec un petit JSON en texte, à la fin des séances de muscu
+   seulement. Les courses ne sont jamais envoyées : la montre de Flo les
+   enregistre déjà dans Santé, l'appli ne doit pas créer de doublon. */
 // HEALTH_BRIDGE_PURE_START
-function healthShortcutName(type) {
-  return type === 'course' ? 'Fonte & Piste Course' : 'Fonte & Piste Muscu';
+function healthShortcutName() {
+  return 'Fonte & Piste Muscu';
 }
 function healthLocalISO(date) {
   const pad = (n) => String(n).padStart(2, '0');
@@ -571,7 +570,7 @@ function healthLocalISO(date) {
     sign + pad(Math.floor(abs / 60)) + ':' + pad(abs % 60);
 }
 function healthDateOnlyISO(dateOnly) {
-  // Anciennes séances/sorties sans heure : midi local, pour rester le bon jour.
+  // Anciennes séances sans heure : midi local, pour rester le bon jour.
   return healthLocalISO(new Date(String(dateOnly) + 'T12:00:00'));
 }
 function estimateSessionMinutes(session) {
@@ -595,26 +594,8 @@ function sessionHealthDateISO(session) {
   }
   return healthDateOnlyISO(session.date);
 }
-function runHealthDuration(run) {
-  return Math.max(1, Math.round((Number(run.durationSec) || 0) / 60));
-}
-function runHealthDateISO(run, now) {
-  const today = healthLocalISO(now || new Date()).slice(0, 10);
-  if (run.date === today && Number(run.durationSec) > 0) {
-    return healthLocalISO(new Date((now || new Date()).getTime() - Number(run.durationSec) * 1000));
-  }
-  return healthDateOnlyISO(run.date);
-}
-function buildHealthPayload(kind, item, durationMinutes, now) {
-  if (kind === 'course') {
-    return {
-      type: 'course',
-      nom: item.title || (item.type === 'Programme' && item.notes ? item.notes : (item.type || 'Sortie course')),
-      dureeMinutes: Math.max(1, Math.round(Number(durationMinutes) || runHealthDuration(item))),
-      distanceKm: item.distance ? Number(item.distance) : null,
-      dateISO: runHealthDateISO(item, now)
-    };
-  }
+function buildHealthPayload(kind, item, durationMinutes) {
+  if (kind !== 'muscu') return null; // course : jamais envoyée dans Santé
   return {
     type: 'muscu',
     nom: item.programName || 'Habituel',
@@ -624,7 +605,7 @@ function buildHealthPayload(kind, item, durationMinutes, now) {
   };
 }
 function buildHealthShortcutUrl(payload, returnUrl) {
-  const base = 'name=' + encodeURIComponent(healthShortcutName(payload.type)) +
+  const base = 'name=' + encodeURIComponent(healthShortcutName()) +
     '&input=text&text=' + encodeURIComponent(JSON.stringify(payload));
   if (returnUrl) {
     // x-callback-url : Raccourcis rouvre Fonte & Piste après l'enregistrement
@@ -635,8 +616,8 @@ function buildHealthShortcutUrl(payload, returnUrl) {
   }
   return 'shortcuts://run-shortcut?' + base;
 }
-function shouldAutoSendHealth(item, autoEnabled) {
-  return autoEnabled !== false && !!item && !item.healthSentAt;
+function shouldAutoSendHealth(kind, item, autoEnabled) {
+  return kind === 'muscu' && autoEnabled !== false && !!item && !item.healthSentAt;
 }
 // HEALTH_BRIDGE_PURE_END
 
@@ -646,6 +627,7 @@ function healthAutoEnabled() {
 
 let pendingHealth = null;
 function healthButtonHTML(kind, item) {
+  if (kind !== 'muscu') return ''; // aucun bouton Santé côté course
   const sent = item.healthSentAt
     ? '<span class="health-sent">Envoyé dans Santé ✓</span>' : '';
   const label = item.healthSentAt ? 'Renvoyer dans Apple Santé' : 'Envoyer dans Apple Santé';
@@ -656,16 +638,16 @@ function bindHealthButtons() {
   document.querySelectorAll('[data-health-send]').forEach((b) => {
     b.onclick = () => {
       const [kind, id] = b.dataset.healthSend.split(':');
-      const item = kind === 'course'
-        ? state.runs.find((r) => r.id === id)
-        : state.sessions.find((sess) => sess.id === id);
+      if (kind !== 'muscu') return;
+      const item = state.sessions.find((sess) => sess.id === id);
       if (item) openHealthDialog(kind, item);
     };
   });
 }
 function sendHealth(kind, item, durationMinutes) {
+  if (kind !== 'muscu') return null; // course : jamais envoyée dans Santé
   const duration = Math.min(1440, Math.max(1, Math.round(Number(durationMinutes) ||
-    (kind === 'course' ? runHealthDuration(item) : sessionHealthDuration(item)))));
+    sessionHealthDuration(item))));
   const payload = buildHealthPayload(kind, item, duration);
   const returnUrl = window.location.origin + window.location.pathname;
   const url = buildHealthShortcutUrl(payload, returnUrl);
@@ -673,14 +655,14 @@ function sendHealth(kind, item, durationMinutes) {
   // et cela évite tout renvoi automatique en double. Renvoyer reste possible
   // volontairement depuis l'historique.
   item.healthSentAt = new Date().toISOString();
-  if (kind === 'muscu') item.durationMinutes = duration;
+  item.durationMinutes = duration;
   save();
   renderMuscu(); renderCourse();
   window.location.href = url;
   return url;
 }
 function maybeAutoSendHealth(kind, item) {
-  if (!shouldAutoSendHealth(item, healthAutoEnabled())) return false;
+  if (!shouldAutoSendHealth(kind, item, healthAutoEnabled())) return false;
   sendHealth(kind, item);
   return true;
 }
@@ -695,19 +677,19 @@ if (healthAutoToggleEl) {
     state.settings.healthAuto = healthAutoToggleEl.checked;
     save();
     toast(healthAutoToggleEl.checked
-      ? 'Envoi automatique dans Apple Santé activé.'
-      : 'Envoi automatique désactivé : bouton manuel à la fin des séances.');
+      ? 'Envoi automatique muscu dans Apple Santé activé.'
+      : 'Envoi automatique désactivé : bouton manuel à la fin des séances de muscu.');
   };
 }
 function openHealthDialog(kind, item) {
+  if (kind !== 'muscu') return; // course : jamais envoyée dans Santé
   pendingHealth = { kind, id: item.id };
-  const duration = kind === 'course' ? runHealthDuration(item) : sessionHealthDuration(item);
+  const duration = sessionHealthDuration(item);
   const payload = buildHealthPayload(kind, item, duration);
-  const estimated = kind === 'muscu' && !item.durationMinutes && !item.startedAt;
+  const estimated = !item.durationMinutes && !item.startedAt;
   $('#health-summary').innerHTML =
-    '<b>' + esc(payload.nom) + '</b> · ' + (kind === 'course' ? 'Course' : 'Musculation') +
-    (payload.distanceKm ? ' · ' + String(payload.distanceKm).replace('.', ',') + ' km' : '') +
-    '<br><span style="color:var(--muted)">Raccourci : ' + esc(healthShortcutName(kind)) +
+    '<b>' + esc(payload.nom) + '</b> · Musculation' +
+    '<br><span style="color:var(--muted)">Raccourci : ' + esc(healthShortcutName()) +
     (estimated ? '<br>Durée estimée d’après les séries validées, modifiable ci-dessous.' : '') +
     (item.healthSentAt ? '<br>Déjà envoyé dans Santé : un nouvel envoi créerait un doublon.' : '') +
     '</span>';
@@ -721,9 +703,7 @@ $('#btn-health-cancel').onclick = () => { pendingHealth = null; $('#dlg-health')
 $('#btn-health-send').onclick = () => {
   if (!pendingHealth) return;
   const { kind, id } = pendingHealth;
-  const item = kind === 'course'
-    ? state.runs.find((r) => r.id === id)
-    : state.sessions.find((sess) => sess.id === id);
+  const item = kind === 'muscu' ? state.sessions.find((sess) => sess.id === id) : null;
   if (!item) { $('#dlg-health').close(); return; }
   const duration = Math.min(1440, Math.max(1, Math.round(Number($('#health-duration').value) || 0)));
   if (!duration) { alert('Indique une durée en minutes.'); return; }
@@ -1471,7 +1451,6 @@ function renderCourse() {
       r.distance && r.durationSec ? fmtPace(r.distance, r.durationSec) + ' /km' : '',
       r.type, r.feeling].filter(Boolean).map(esc).join(' · ') +
     (r.notes ? '<br>' + esc(r.notes) : '') + '</div>' +
-    healthButtonHTML('course', r) +
     '<button class="databar" style="padding:4px 0" data-del-run="' + r.id + '">Supprimer cette sortie</button></div>'
   ).join('') : '<div class="empty">Aucune sortie enregistrée.<br>Ajoute la première avec le bouton ci-dessus.</div>';
 
@@ -1480,7 +1459,6 @@ function renderCourse() {
     state.runs = state.runs.filter((r) => r.id !== b.dataset.delRun);
     save(); renderCourse();
   });
-  bindHealthButtons();
 }
 
 function completePlanned(id) {
@@ -1496,13 +1474,11 @@ function completePlanned(id) {
   state.runs.sort((a, b) => b.date.localeCompare(a.date));
   p.status = 'done'; p.runId = run.id;
   save(); renderCourse();
-  if (!maybeAutoSendHealth('course', run)) {
-    toast('« ' + p.title + ' » validée. Bien joué !', 'Annuler', () => {
-      state.runs = state.runs.filter((r) => r.id !== run.id);
-      p.status = 'pending'; p.runId = null; save(); renderCourse();
-    });
-    openHealthDialog('course', run);
-  }
+  // Pas d'envoi Santé pour la course : la montre l'enregistre déjà.
+  toast('« ' + p.title + ' » validée. Bien joué !', 'Annuler', () => {
+    state.runs = state.runs.filter((r) => r.id !== run.id);
+    p.status = 'pending'; p.runId = null; save(); renderCourse();
+  });
 }
 
 /* Ajouter une sortie */
@@ -1529,10 +1505,8 @@ $('#form-run').onsubmit = (ev) => {
   state.runs.unshift(run);
   state.runs.sort((a, b) => b.date.localeCompare(a.date));
   save(); $('#dlg-run').close(); renderCourse();
-  if (!maybeAutoSendHealth('course', run)) {
-    toast('Sortie enregistrée.');
-    openHealthDialog('course', run);
-  }
+  // Pas d'envoi Santé pour la course : la montre l'enregistre déjà.
+  toast('Sortie enregistrée.');
 };
 
 /* Ajouter une séance prévue */
