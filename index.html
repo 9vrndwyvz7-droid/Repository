@@ -169,6 +169,18 @@ dialog h3{margin:0 0 16px;font-size:22px;font-weight:900;font-style:italic;text-
 .rest-choices button.selected{background:var(--orange);border-color:var(--orange);color:#fff}
 .rest-actions{display:flex;gap:10px;width:100%;max-width:520px}
 .rest-actions .btn{flex:1}
+.health-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px}
+.health-btn{background:#123524;border:1px solid #1d6b44;color:#d8ffe9;border-radius:11px;
+  padding:10px 13px;font-weight:900;cursor:pointer}
+.health-btn:active{transform:scale(.98)}
+.health-sent{color:var(--green);font-size:13px;font-weight:800}
+.health-help{color:var(--muted);line-height:1.6;font-size:15px}
+.health-help ol{padding-left:22px;margin:10px 0}
+.health-help li{margin:7px 0}
+.health-help code{color:var(--chalk);background:var(--card2);border:1px solid var(--line);
+  border-radius:7px;padding:1px 6px;font-size:13px}
+.health-summary{background:var(--card2);border:1px solid var(--line);border-radius:14px;
+  padding:14px;line-height:1.55;margin-bottom:14px}
 .databar{display:flex;gap:10px;justify-content:center;margin-top:4px}
 .databar button{background:none;border:none;color:var(--muted);font-size:13px;font-weight:700;cursor:pointer;padding:8px}
 </style>
@@ -238,6 +250,34 @@ dialog h3{margin:0 0 16px;font-size:22px;font-weight:900;font-style:italic;text-
         Des idées de séances en plus. Habituel reste ton programme principal, proposé en premier.
       </p>
       <div id="template-list"></div>
+    </div>
+
+    <div class="card" id="apple-health-help">
+      <h2>Apple Santé</h2>
+      <div class="health-help">
+        <p>Une fois le pont créé, le bouton <b style="color:var(--chalk)">Envoyer dans Apple Santé</b>
+        apparaît à la fin d’une séance, après une course validée et dans les historiques.</p>
+        <p><b style="color:var(--chalk)">Création unique, dans l’app Raccourcis :</b> crée deux raccourcis,
+        nommés exactement <code>Fonte &amp; Piste Muscu</code> et <code>Fonte &amp; Piste Course</code>.
+        Dans chacun, ajoute les actions dans cet ordre :</p>
+        <ol>
+          <li><b>Obtenir le dictionnaire à partir de l’entrée</b>, avec comme entrée
+            <b>Entrée du raccourci</b>.</li>
+          <li><b>Obtenir la valeur du dictionnaire</b> pour la clé <code>dureeMinutes</code>, puis
+            <b>Définir une variable</b> nommée <code>Duree</code>.</li>
+          <li><b>Obtenir la valeur du dictionnaire</b> pour la clé <code>dateISO</code>, puis
+            <b>Obtenir les dates à partir de l’entrée</b>, puis <b>Définir une variable</b>
+            nommée <code>DateDebut</code>.</li>
+          <li>Pour le raccourci Course seulement : <b>Obtenir la valeur du dictionnaire</b> pour
+            <code>distanceKm</code>, puis <b>Définir une variable</b> nommée <code>Distance</code>.</li>
+          <li><b>Enregistrer un entraînement</b> : type <b>Musculation traditionnelle</b> dans le
+            raccourci Muscu, <b>Course à pied</b> dans le raccourci Course ; date de début
+            <code>DateDebut</code> ; durée <code>Duree</code> en <b>minutes</b> ; distance
+            <code>Distance</code> en <b>kilomètres</b> pour la course ; calories laissées vides.</li>
+        </ol>
+        <p>Au premier envoi, iOS peut demander l’autorisation d’écrire dans Santé : accepte-la.
+        Les calories ne sont pas envoyées par Fonte &amp; Piste.</p>
+      </div>
     </div>
 
     <div class="databar">
@@ -380,6 +420,22 @@ dialog h3{margin:0 0 16px;font-size:22px;font-weight:900;font-style:italic;text-
   </form>
 </dialog>
 
+<!-- Dialog Apple Santé -->
+<dialog id="dlg-health">
+  <h3>Apple Santé</h3>
+  <div class="health-summary" id="health-summary"></div>
+  <div class="field">
+    <label>Durée envoyée (minutes)</label>
+    <input id="health-duration" type="number" min="1" max="1440" step="1" inputmode="numeric">
+  </div>
+  <p style="color:var(--muted);line-height:1.5;margin:0 0 16px">
+    Le raccourci Raccourcis correspondant va s’ouvrir. Reviens ensuite dans Fonte &amp; Piste.
+  </p>
+  <button class="btn green" type="button" id="btn-health-send">Envoyer dans Apple Santé</button>
+  <div style="height:9px"></div>
+  <button class="btn ghost" type="button" id="btn-health-cancel">Plus tard</button>
+</dialog>
+
 <script>
 'use strict';
 /* ---------- Données locales ---------- */
@@ -467,6 +523,144 @@ function showTab(tab) {
 }
 $('#tab-muscu').onclick = () => showTab('muscu');
 $('#tab-course').onclick = () => showTab('course');
+
+
+/* ---------- Pont Apple Santé via Raccourcis iOS ----------
+   Une PWA Safari ne peut pas écrire directement dans HealthKit. On ouvre donc
+   un raccourci iOS avec un petit JSON en texte. Deux raccourcis distincts
+   (muscu / course) permettent de fixer le type d'entraînement dans l'action
+   « Enregistrer un entraînement », plus fiable qu'un type variable. */
+// HEALTH_BRIDGE_PURE_START
+function healthShortcutName(type) {
+  return type === 'course' ? 'Fonte & Piste Course' : 'Fonte & Piste Muscu';
+}
+function healthLocalISO(date) {
+  const pad = (n) => String(n).padStart(2, '0');
+  const offsetMin = -date.getTimezoneOffset();
+  const sign = offsetMin >= 0 ? '+' : '-';
+  const abs = Math.abs(offsetMin);
+  return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate()) +
+    'T' + pad(date.getHours()) + ':' + pad(date.getMinutes()) + ':' + pad(date.getSeconds()) +
+    sign + pad(Math.floor(abs / 60)) + ':' + pad(abs % 60);
+}
+function healthDateOnlyISO(dateOnly) {
+  // Anciennes séances/sorties sans heure : midi local, pour rester le bon jour.
+  return healthLocalISO(new Date(String(dateOnly) + 'T12:00:00'));
+}
+function estimateSessionMinutes(session) {
+  const sets = (session.exercises || []).reduce((a, e) => a + ((e.sets || []).length), 0);
+  // Environ 45 s d'effort + 90 s de repos par série, arrondi à 5 min.
+  return Math.min(180, Math.max(10, Math.round((sets * 2.25) / 5) * 5 || 30));
+}
+function sessionHealthDuration(session) {
+  if (session.durationMinutes && Number(session.durationMinutes) > 0) {
+    return Math.round(Number(session.durationMinutes));
+  }
+  if (session.startedAt && session.endedAt) {
+    const min = (new Date(session.endedAt) - new Date(session.startedAt)) / 60000;
+    if (min >= 1 && min <= 360) return Math.max(1, Math.round(min));
+  }
+  return estimateSessionMinutes(session);
+}
+function sessionHealthDateISO(session) {
+  if (session.startedAt && !isNaN(new Date(session.startedAt))) {
+    return healthLocalISO(new Date(session.startedAt));
+  }
+  return healthDateOnlyISO(session.date);
+}
+function runHealthDuration(run) {
+  return Math.max(1, Math.round((Number(run.durationSec) || 0) / 60));
+}
+function runHealthDateISO(run, now) {
+  const today = healthLocalISO(now || new Date()).slice(0, 10);
+  if (run.date === today && Number(run.durationSec) > 0) {
+    return healthLocalISO(new Date((now || new Date()).getTime() - Number(run.durationSec) * 1000));
+  }
+  return healthDateOnlyISO(run.date);
+}
+function buildHealthPayload(kind, item, durationMinutes, now) {
+  if (kind === 'course') {
+    return {
+      type: 'course',
+      nom: item.title || (item.type === 'Programme' && item.notes ? item.notes : (item.type || 'Sortie course')),
+      dureeMinutes: Math.max(1, Math.round(Number(durationMinutes) || runHealthDuration(item))),
+      distanceKm: item.distance ? Number(item.distance) : null,
+      dateISO: runHealthDateISO(item, now)
+    };
+  }
+  return {
+    type: 'muscu',
+    nom: item.programName || 'Habituel',
+    dureeMinutes: Math.max(1, Math.round(Number(durationMinutes) || sessionHealthDuration(item))),
+    distanceKm: null,
+    dateISO: sessionHealthDateISO(item)
+  };
+}
+function buildHealthShortcutUrl(payload) {
+  return 'shortcuts://run-shortcut?name=' + encodeURIComponent(healthShortcutName(payload.type)) +
+    '&input=text&text=' + encodeURIComponent(JSON.stringify(payload));
+}
+// HEALTH_BRIDGE_PURE_END
+
+let pendingHealth = null;
+function healthButtonHTML(kind, item) {
+  const sent = item.healthSentAt
+    ? '<span class="health-sent">Envoyé dans Santé ✓</span>' : '';
+  const label = item.healthSentAt ? 'Renvoyer dans Apple Santé' : 'Envoyer dans Apple Santé';
+  return '<div class="health-actions">' + sent +
+    '<button class="health-btn" data-health-send="' + kind + ':' + item.id + '">' + label + '</button></div>';
+}
+function bindHealthButtons() {
+  document.querySelectorAll('[data-health-send]').forEach((b) => {
+    b.onclick = () => {
+      const [kind, id] = b.dataset.healthSend.split(':');
+      const item = kind === 'course'
+        ? state.runs.find((r) => r.id === id)
+        : state.sessions.find((sess) => sess.id === id);
+      if (item) openHealthDialog(kind, item);
+    };
+  });
+}
+function openHealthDialog(kind, item) {
+  pendingHealth = { kind, id: item.id };
+  const duration = kind === 'course' ? runHealthDuration(item) : sessionHealthDuration(item);
+  const payload = buildHealthPayload(kind, item, duration);
+  const estimated = kind === 'muscu' && !item.durationMinutes && !item.startedAt;
+  $('#health-summary').innerHTML =
+    '<b>' + esc(payload.nom) + '</b> · ' + (kind === 'course' ? 'Course' : 'Musculation') +
+    (payload.distanceKm ? ' · ' + String(payload.distanceKm).replace('.', ',') + ' km' : '') +
+    '<br><span style="color:var(--muted)">Raccourci : ' + esc(healthShortcutName(kind)) +
+    (estimated ? '<br>Durée estimée d’après les séries validées, modifiable ci-dessous.' : '') +
+    (item.healthSentAt ? '<br>Déjà envoyé dans Santé : un nouvel envoi créerait un doublon.' : '') +
+    '</span>';
+  $('#health-duration').value = duration;
+  $('#btn-health-send').textContent = item.healthSentAt
+    ? 'Renvoyer quand même dans Apple Santé' : 'Envoyer dans Apple Santé';
+  const dlg = $('#dlg-health');
+  if (!dlg.open) dlg.showModal();
+}
+$('#btn-health-cancel').onclick = () => { pendingHealth = null; $('#dlg-health').close(); };
+$('#btn-health-send').onclick = () => {
+  if (!pendingHealth) return;
+  const { kind, id } = pendingHealth;
+  const item = kind === 'course'
+    ? state.runs.find((r) => r.id === id)
+    : state.sessions.find((sess) => sess.id === id);
+  if (!item) { $('#dlg-health').close(); return; }
+  const duration = Math.min(1440, Math.max(1, Math.round(Number($('#health-duration').value) || 0)));
+  if (!duration) { alert('Indique une durée en minutes.'); return; }
+  const payload = buildHealthPayload(kind, item, duration);
+  const url = buildHealthShortcutUrl(payload);
+  // Marquage avant l'ouverture du raccourci : iOS ne confirme pas le retour,
+  // et cela évite les renvois accidentels. Renvoyer reste possible volontairement.
+  item.healthSentAt = new Date().toISOString();
+  if (kind === 'muscu') item.durationMinutes = duration;
+  save();
+  pendingHealth = null;
+  $('#dlg-health').close();
+  renderMuscu(); renderCourse();
+  window.location.href = url;
+};
 
 /* ---------- Muscu : programme ---------- */
 function lastPerf(name) {
@@ -789,6 +983,7 @@ function renderMuscu() {
     '<div class="hist"><div class="top"><span>' + esc(s.programName) + '</span><span>' + fmtDate(s.date) + '</span></div>' +
     '<div class="detail">' + s.exercises.map((e) =>
       esc(e.name) + ' : ' + esc(perfText({ sets: e.sets, unit: e.unit }))).join('<br>') + '</div>' +
+    healthButtonHTML('muscu', s) +
     '<button class="databar" style="padding:4px 0" data-del-session="' + s.id + '">Supprimer cette séance</button></div>'
   ).join('') : '<div class="empty">Aucune séance enregistrée pour l\u2019instant.<br>La première t\u2019attend ci-dessus.</div>';
 
@@ -800,6 +995,7 @@ function renderMuscu() {
       state.sessions = state.sessions.filter((s) => s.id !== b.dataset.delSession);
       save(); renderMuscu();
     });
+  bindHealthButtons();
   renderMuscuStats();
   renderLibrary();
   renderTemplates();
@@ -1008,11 +1204,16 @@ $('#btn-finish').onclick = () => {
       sets: e.sets.filter((s) => s.done).map((s) => ({ kg: s.kg, reps: s.reps })) }))
     .filter((e) => e.sets.length);
   if (!exercises.length) { alert('Coche au moins une série avant de terminer.'); return; }
-  state.sessions.unshift({ id: uid(), date: todayISO(), programName: a.programName || state.programName, exercises });
+  const endedAt = new Date().toISOString();
+  const session = { id: uid(), date: todayISO(), programName: a.programName || state.programName,
+    exercises, startedAt: a.startedAt || null, endedAt };
+  session.durationMinutes = sessionHealthDuration(session);
+  state.sessions.unshift(session);
   state.activeSession = null; save();
   closeRest(); releaseWakeLock();
   $('#view-session').classList.remove('open'); renderMuscu();
   toast('Séance enregistrée. Beau travail.');
+  openHealthDialog('muscu', session);
 };
 
 /* ---------- Muscu : ajouter / modifier un exercice ---------- */
@@ -1198,6 +1399,7 @@ function renderCourse() {
       r.distance && r.durationSec ? fmtPace(r.distance, r.durationSec) + ' /km' : '',
       r.type, r.feeling].filter(Boolean).map(esc).join(' · ') +
     (r.notes ? '<br>' + esc(r.notes) : '') + '</div>' +
+    healthButtonHTML('course', r) +
     '<button class="databar" style="padding:4px 0" data-del-run="' + r.id + '">Supprimer cette sortie</button></div>'
   ).join('') : '<div class="empty">Aucune sortie enregistrée.<br>Ajoute la première avec le bouton ci-dessus.</div>';
 
@@ -1206,13 +1408,14 @@ function renderCourse() {
     state.runs = state.runs.filter((r) => r.id !== b.dataset.delRun);
     save(); renderCourse();
   });
+  bindHealthButtons();
 }
 
 function completePlanned(id) {
   const p = state.runProgram.find((x) => x.id === id);
   if (!p || p.status !== 'pending') return;
   const run = {
-    id: uid(), date: todayISO(),
+    id: uid(), date: todayISO(), title: p.title,
     distance: p.distance || 0,
     durationSec: (p.durationMin || 0) * 60,
     type: 'Programme', feeling: '', notes: p.title
@@ -1225,6 +1428,7 @@ function completePlanned(id) {
     state.runs = state.runs.filter((r) => r.id !== run.id);
     p.status = 'pending'; p.runId = null; save(); renderCourse();
   });
+  openHealthDialog('course', run);
 }
 
 /* Ajouter une sortie */
@@ -1242,15 +1446,17 @@ $('#form-run').addEventListener('input', () => {
 $('#form-run').onsubmit = (ev) => {
   ev.preventDefault();
   const f = ev.target;
-  state.runs.unshift({
+  const run = {
     id: uid(), date: f.date.value || todayISO(),
     distance: Number(f.distance.value) || 0,
     durationSec: parseDuration(f.duration.value),
     type: f.type.value, feeling: f.feeling.value, notes: f.notes.value.trim()
-  });
+  };
+  state.runs.unshift(run);
   state.runs.sort((a, b) => b.date.localeCompare(a.date));
   save(); $('#dlg-run').close(); renderCourse();
   toast('Sortie enregistrée.');
+  openHealthDialog('course', run);
 };
 
 /* Ajouter une séance prévue */
