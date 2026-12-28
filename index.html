@@ -296,12 +296,16 @@ dialog h3{margin:0 0 16px;font-size:22px;font-weight:900;font-style:italic;text-
           <li><b>Obtenir la valeur du dictionnaire</b> pour la clé <code>dateISO</code>, puis
             <b>Obtenir les dates à partir de l’entrée</b>, puis <b>Définir une variable</b>
             nommée <code>DateDebut</code>.</li>
-          <li><b>Enregistrer un entraînement</b> : type <b>Musculation traditionnelle</b> ;
-            date de début <code>DateDebut</code> ; durée <code>Duree</code> en <b>minutes</b> ;
-            calories laissées vides.</li>
+          <li><b>Obtenir la valeur du dictionnaire</b> pour la clé <code>caloriesKcal</code>, puis
+            <b>Définir une variable</b> nommée <code>Calories</code>.</li>
+          <li><b>Enregistrer l’exercice</b> : type <b>Renforcement traditionnel</b> ;
+            date <code>DateDebut</code> ; durée <code>Duree</code> en <b>minutes</b> ;
+            calories <code>Calories</code> en <b>kcal</b> ; distance laissée vide.</li>
         </ol>
         <p>Au premier envoi, iOS peut demander l’autorisation d’écrire dans Santé : accepte-la.
-        Les calories ne sont pas envoyées par Fonte &amp; Piste.</p>
+        Les calories envoyées sont une <b style="color:var(--chalk)">estimation</b> calculée par
+        Fonte &amp; Piste à partir de la durée de la séance (environ 5,5 kcal par minute de
+        renforcement traditionnel), pas une mesure de ta montre.</p>
       </div>
     </div>
 
@@ -594,12 +598,20 @@ function sessionHealthDateISO(session) {
   }
   return healthDateOnlyISO(session.date);
 }
+function estimateSessionCaloriesKcal(durationMinutes) {
+  // Estimation simple : environ 5,5 kcal par minute de renforcement
+  // traditionnel. Ce n'est pas une mesure de montre (pas de fréquence
+  // cardiaque), juste un ordre de grandeur pour Apple Santé.
+  return Math.max(1, Math.round((Number(durationMinutes) || 0) * 5.5));
+}
 function buildHealthPayload(kind, item, durationMinutes) {
   if (kind !== 'muscu') return null; // course : jamais envoyée dans Santé
+  const dureeMinutes = Math.max(1, Math.round(Number(durationMinutes) || sessionHealthDuration(item)));
   return {
     type: 'muscu',
     nom: item.programName || 'Habituel',
-    dureeMinutes: Math.max(1, Math.round(Number(durationMinutes) || sessionHealthDuration(item))),
+    dureeMinutes,
+    caloriesKcal: estimateSessionCaloriesKcal(dureeMinutes),
     distanceKm: null,
     dateISO: sessionHealthDateISO(item)
   };
@@ -690,6 +702,7 @@ function openHealthDialog(kind, item) {
   $('#health-summary').innerHTML =
     '<b>' + esc(payload.nom) + '</b> · Musculation' +
     '<br><span style="color:var(--muted)">Raccourci : ' + esc(healthShortcutName()) +
+    '<br>Calories estimées : environ ' + payload.caloriesKcal + ' kcal (estimation d’après la durée, pas une mesure de montre).' +
     (estimated ? '<br>Durée estimée d’après les séries validées, modifiable ci-dessous.' : '') +
     (item.healthSentAt ? '<br>Déjà envoyé dans Santé : un nouvel envoi créerait un doublon.' : '') +
     '</span>';
