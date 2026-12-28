@@ -1,4 +1,4 @@
-const CACHE = 'appli-muscu-v3';
+const CACHE = 'appli-muscu-v4';
 const ASSETS = [
   './',
   './index.html',
