@@ -1,10 +1,8 @@
-const CACHE = 'appli-muscu-v4';
+const CACHE = 'appli-muscu-v5';
 const ASSETS = [
   './',
   './index.html',
   './manifest.webmanifest',
-  './icon.svg',
-  './icon.svg',
   './icon.svg'
 ];
 
