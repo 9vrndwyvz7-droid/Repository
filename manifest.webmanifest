@@ -11,10 +11,10 @@
     }
   ],
   "lang": "fr",
-  "name": "Appli Muscu",
+  "name": "Fonte & Piste",
   "orientation": "portrait",
   "scope": "./",
-  "short_name": "Muscu",
+  "short_name": "Fonte & Piste",
   "start_url": "./",
   "theme_color": "#0b0c0e"
 }
