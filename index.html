@@ -139,7 +139,14 @@ dialog h3{margin:0 0 16px;font-size:22px;font-weight:900;font-style:italic;text-
   border-radius:14px;padding:14px;line-height:1.5}
 .quick-preview.show{display:block}
 .quick-preview .btnrow{margin-top:12px}
-.suggestion{color:var(--green);font-size:13px;font-weight:800;margin-top:4px}
+.sess-suggestion{display:inline-block;color:var(--green);background:rgba(46,204,113,.10);
+  border:1px solid rgba(46,204,113,.35);border-radius:99px;padding:3px 9px;
+  font-size:12px;font-weight:800;margin:3px 0 7px}
+.sess-ex-head{display:flex;align-items:flex-start;gap:10px}
+.sess-ex-head h3{flex:1;min-width:0}
+.remove-ex-btn{flex:none;background:none;border:1px solid var(--line);color:var(--muted);
+  border-radius:99px;padding:7px 10px;font-size:12px;font-weight:800;cursor:pointer}
+.remove-ex-btn:active{color:var(--red);border-color:var(--red)}
 .ex-details{margin-top:7px}
 .ex-details summary{cursor:pointer;color:var(--orange2);font-size:13px;font-weight:800;padding:3px 0}
 .ex-details .rec{color:var(--muted);font-size:13px;line-height:1.65;padding:6px 0 2px}
@@ -161,14 +168,18 @@ dialog h3{margin:0 0 16px;font-size:22px;font-weight:900;font-style:italic;text-
 #rest-overlay.open{display:flex;flex-direction:column;align-items:center;justify-content:center}
 #rest-overlay .rest-label{color:var(--muted);font-weight:900;letter-spacing:.24em;text-transform:uppercase;font-size:14px}
 #rest-overlay .rest-ex{color:var(--orange2);font-weight:800;font-size:19px;margin-top:10px}
-#rest-count{font-size:min(34vw,170px);font-weight:900;font-style:italic;line-height:1;margin:18px 0 8px}
+#rest-count{font-size:clamp(72px,27vw,148px);font-weight:900;font-style:normal;line-height:1.12;
+  letter-spacing:-.02em;font-variant-numeric:tabular-nums;white-space:nowrap;max-width:100%;
+  padding:.04em .10em;margin:10px 0 4px;overflow:visible}
 #rest-overlay .rest-sub{color:var(--muted);margin-bottom:26px}
 .rest-choices{display:flex;gap:9px;margin-bottom:14px}
 .rest-choices button{background:var(--card);border:1px solid var(--line);color:var(--muted);
   border-radius:99px;padding:11px 18px;font-size:16px;font-weight:900;cursor:pointer}
 .rest-choices button.selected{background:var(--orange);border-color:var(--orange);color:#fff}
-.rest-actions{display:flex;gap:10px;width:100%;max-width:520px}
-.rest-actions .btn{flex:1}
+.rest-actions{display:grid;grid-template-columns:1.3fr .85fr .85fr 1fr;gap:8px;
+  width:100%;max-width:520px}
+.rest-actions .btn{min-width:0;padding:15px 4px;font-size:clamp(14px,4vw,17px);
+  white-space:nowrap;min-height:54px}
 .health-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px}
 .health-btn{background:#123524;border:1px solid #1d6b44;color:#d8ffe9;border-radius:11px;
   padding:10px 13px;font-weight:900;cursor:pointer}
@@ -370,6 +381,7 @@ dialog h3{margin:0 0 16px;font-size:22px;font-weight:900;font-style:italic;text-
   </div>
   <div class="rest-actions">
     <button class="btn ghost" id="btn-rest-pause">Pause</button>
+    <button class="btn ghost" id="btn-rest-minus">−15 s</button>
     <button class="btn ghost" id="btn-rest-plus">+15 s</button>
     <button class="btn" id="btn-rest-skip">Passer</button>
   </div>
@@ -760,28 +772,41 @@ function exerciseStats(name) {
   return { history: hist, bestKg, bestVolume, last: hist[0] || null };
 }
 function progressionSuggestion(e) {
-  const hist = exerciseHistory(e.name);
-  if (!hist.length || e.reps == null) return null;
-  const last = hist[0];
-  if (last.sets.length < e.sets) return null;
-  const allAtTarget = last.sets.slice(0, e.sets)
-    .every((set) => set.reps != null && Number(set.reps) >= e.reps);
-  if (!allAtTarget) return null;
-  const loads = last.sets.map((set) => set.kg).filter((kg) => kg != null && kg !== '').map(Number);
-  if (loads.length) {
-    const baseKg = Math.max(...loads);
-    // Si Flo a réglé une charge cible différente, c'est son choix manuel : on ne le contredit pas.
-    if (e.weight != null && Number(e.weight) !== baseKg) return null;
-    const kg = Math.round((baseKg + 2.5) * 10) / 10;
-    return { kg, reps: e.reps, label: 'Suggestion progression : +2,5 kg → ' +
-      String(kg).replace('.', ',') + ' kg la prochaine fois' };
+  // Petit signe dans la séance lancée uniquement, et seulement quand c'est
+  // sûr : les 3 dernières séances enregistrées pour cet exercice montrent
+  // toutes les séries aux reps cibles ou au-dessus, à la même charge, sans
+  // séance incomplète entre-temps. Dans le doute, aucune suggestion.
+  if (!e || e.reps == null || !e.sets) return null;
+  const hist = exerciseHistory(e.name).slice()
+    .sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  if (hist.length < 3) return null;
+  const last3 = hist.slice(0, 3);
+  const normKg = (kg) => (kg == null || kg === '' ? null : Number(kg));
+  let charge = undefined;
+  for (const h of last3) {
+    if (!h.sets || h.sets.length < e.sets) return null;
+    for (const set of h.sets) {
+      if (set.reps == null || set.reps === '' || Number(set.reps) < e.reps) return null;
+      const kg = normKg(set.kg);
+      if (kg != null && isNaN(kg)) return null;
+      if (charge === undefined) charge = kg;
+      else if (kg !== charge) return null;
+    }
   }
+  // Si Flo a réglé une charge cible différente de celle maîtrisée, c'est son
+  // choix manuel : on ne le contredit pas.
+  const targetKg = normKg(e.weight);
+  if (targetKg !== charge) return null;
   if (e.unit === 'sec') {
-    return { kg: null, reps: e.reps + 5,
-      label: 'Suggestion progression : +5 s → ' + (e.reps + 5) + ' s la prochaine fois' };
+    return { kg: charge, reps: e.reps + 5, label: '↑ tu peux tenter +5 s' };
   }
-  return { kg: null, reps: e.reps + 1,
-    label: 'Suggestion progression : +1 rep → ' + (e.reps + 1) + ' reps la prochaine fois' };
+  // D'abord les répétitions ; la charge seulement à 12 reps maîtrisées.
+  if (e.reps < 12 || charge == null) {
+    return { kg: charge, reps: e.reps + 1, label: '↑ tu peux tenter +1 rep' };
+  }
+  const kg = Math.round((charge + 2.5) * 10) / 10;
+  return { kg, reps: e.reps,
+    label: '↑ +' + '2,5 kg ?' };
 }
 function fmtKg(n) {
   return Math.round(n).toLocaleString('fr-FR');
@@ -1011,7 +1036,6 @@ function renderMuscu() {
   $('#program-list').innerHTML = state.program.map((e, i) => {
     const p = lastPerf(e.name);
     const stats = exerciseStats(e.name);
-    const suggestion = progressionSuggestion(e);
     const records = stats.history.length
       ? '<details class="ex-details"><summary>Records et historique</summary><div class="rec">' +
         (stats.bestKg != null ? 'Meilleure charge : <b>' + String(stats.bestKg).replace('.', ',') + ' kg</b><br>' : '') +
@@ -1024,7 +1048,6 @@ function renderMuscu() {
       '<div class="grow"><div class="name">' + esc(e.name) + '</div>' +
       '<div class="target">' + esc(targetText(e)) + '</div>' +
       (p ? '<div class="last">Dernière (' + fmtDate(p.date) + ') : ' + esc(perfText(p)) + '</div>' : '') +
-      (suggestion ? '<div class="suggestion">' + esc(suggestion.label) + '</div>' : '') +
       records +
       '</div><button class="iconbtn" data-edit-ex="' + e.id + '" aria-label="Modifier">✎</button></div>';
   }).join('') || '<div class="empty">Programme vide. Ajoute ton premier exercice.</div>';
@@ -1062,16 +1085,16 @@ function buildActiveSession(programName, programExercises) {
         const sets = [];
         for (let i = 0; i < e.sets; i++) {
           const prev = p && p.sets[Math.min(i, p.sets.length - 1)];
+          // La suggestion reste un conseil affiché en petit dans la séance :
+          // elle ne modifie ni le programme ni les valeurs préremplies.
           sets.push({
-            kg: suggestion ? suggestion.kg
-              : (prev && prev.kg != null && prev.kg !== '' ? prev.kg : e.weight),
-            reps: suggestion ? suggestion.reps
-              : (prev && prev.reps != null && prev.reps !== '' ? prev.reps : e.reps),
+            kg: prev && prev.kg != null && prev.kg !== '' ? prev.kg : e.weight,
+            reps: prev && prev.reps != null && prev.reps !== '' ? prev.reps : e.reps,
             done: false
           });
         }
-        return { name: e.name, unit: e.unit,
-          objective: targetText(e) + (suggestion ? ' · ' + suggestion.label : ''), sets };
+        return { name: e.name, unit: e.unit, objective: targetText(e),
+          suggestion: suggestion ? suggestion.label : '', sets };
       })
   };
 }
@@ -1098,12 +1121,26 @@ document.addEventListener('visibilitychange', () => {
 
 /* ---------- Repos plein écran entre séries ---------- */
 let restTimer = null, restEndAt = 0, restRemaining = 0, restPaused = false;
+let restElapsedBase = 0, restSegmentStartedAt = 0, restFinished = false, restCloseTimeout = null;
 function fmtCountdown(sec) {
   sec = Math.max(0, Math.ceil(sec));
   return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
 }
+function currentRestRemaining() {
+  if (restFinished) return 0;
+  return restPaused ? Math.max(0, restRemaining)
+    : Math.max(0, (restEndAt - Date.now()) / 1000);
+}
+function currentRestElapsed() {
+  // Temps de repos réellement écoulé, pause exclue. Les ajustements
+  // +15 / −15 ne le changent pas : changer de durée prédéfinie déduit
+  // donc ce temps écoulé de la nouvelle durée choisie.
+  if (restFinished) return Math.max(restElapsedBase, state.settings.restSeconds);
+  return restElapsedBase + (restPaused ? 0
+    : Math.max(0, (Date.now() - restSegmentStartedAt) / 1000));
+}
 function paintRest() {
-  $('#rest-count').textContent = fmtCountdown(restRemaining);
+  $('#rest-count').textContent = fmtCountdown(currentRestRemaining());
   $('#btn-rest-pause').textContent = restPaused ? 'Reprendre' : 'Pause';
   document.querySelectorAll('[data-rest-seconds]').forEach((b) =>
     b.classList.toggle('selected', Number(b.dataset.restSeconds) === state.settings.restSeconds));
@@ -1112,60 +1149,115 @@ function stopRestTimer() {
   if (restTimer) clearInterval(restTimer);
   restTimer = null;
 }
+function ensureRestTimer() {
+  if (!restTimer) restTimer = setInterval(tickRest, 250);
+}
 function closeRest() {
   stopRestTimer();
+  if (restCloseTimeout) clearTimeout(restCloseTimeout);
+  restCloseTimeout = null;
   restPaused = false;
+  restFinished = false;
   $('#rest-overlay').classList.remove('open');
 }
+function finishRest() {
+  if (restFinished) return;
+  restRemaining = 0;
+  restFinished = true;
+  restPaused = false;
+  stopRestTimer();
+  paintRest();
+  $('#rest-sub').textContent = 'Repos terminé. À toi de jouer.';
+  try { if (navigator.vibrate) navigator.vibrate([200, 100, 200]); } catch (e) {}
+  if (restCloseTimeout) clearTimeout(restCloseTimeout);
+  restCloseTimeout = setTimeout(closeRest, 1600);
+}
 function tickRest() {
-  if (restPaused) return;
+  if (restPaused || restFinished) return;
   restRemaining = (restEndAt - Date.now()) / 1000;
-  if (restRemaining <= 0) {
-    restRemaining = 0;
-    paintRest();
-    stopRestTimer();
-    $('#rest-sub').textContent = 'Repos terminé. À toi de jouer.';
-    try { if (navigator.vibrate) navigator.vibrate([200, 100, 200]); } catch (e) {}
-    setTimeout(closeRest, 1600);
-    return;
-  }
+  if (restRemaining <= 0) { finishRest(); return; }
   paintRest();
 }
 function startRest(exerciseName, setNumber) {
   stopRestTimer();
+  if (restCloseTimeout) clearTimeout(restCloseTimeout);
+  restCloseTimeout = null;
   restPaused = false;
+  restFinished = false;
+  restElapsedBase = 0;
+  restSegmentStartedAt = Date.now();
   restRemaining = state.settings.restSeconds;
   restEndAt = Date.now() + restRemaining * 1000;
   $('#rest-exercise').textContent = exerciseName + ' · série ' + setNumber + ' validée';
   $('#rest-sub').textContent = 'Respire, secoue les bras, prépare la prochaine série.';
   $('#rest-overlay').classList.add('open');
   paintRest();
-  restTimer = setInterval(tickRest, 250);
+  ensureRestTimer();
+}
+function reviveRest(remaining) {
+  if (restCloseTimeout) clearTimeout(restCloseTimeout);
+  restCloseTimeout = null;
+  restFinished = false;
+  restPaused = false;
+  restRemaining = remaining;
+  restSegmentStartedAt = Date.now();
+  restEndAt = Date.now() + remaining * 1000;
+  $('#rest-sub').textContent = 'Respire, secoue les bras, prépare la prochaine série.';
+  paintRest();
+  ensureRestTimer();
 }
 $('#btn-rest-pause').onclick = () => {
+  if (restFinished) return;
   if (restPaused) {
     restPaused = false;
+    restSegmentStartedAt = Date.now();
     restEndAt = Date.now() + restRemaining * 1000;
+    ensureRestTimer();
   } else {
-    restRemaining = Math.max(0, (restEndAt - Date.now()) / 1000);
+    restRemaining = currentRestRemaining();
+    restElapsedBase = currentRestElapsed();
     restPaused = true;
   }
   paintRest();
 };
 $('#btn-rest-plus').onclick = () => {
-  restRemaining = (restPaused ? restRemaining : Math.max(0, (restEndAt - Date.now()) / 1000)) + 15;
+  if (restFinished) {
+    restElapsedBase = Math.max(0, state.settings.restSeconds - 15);
+    reviveRest(15);
+    return;
+  }
+  restRemaining = currentRestRemaining() + 15;
+  if (!restPaused) restEndAt = Date.now() + restRemaining * 1000;
+  paintRest();
+};
+$('#btn-rest-minus').onclick = () => {
+  if (restFinished) return;
+  const remaining = currentRestRemaining() - 15;
+  if (remaining <= 0) { finishRest(); return; }
+  restRemaining = remaining;
   if (!restPaused) restEndAt = Date.now() + restRemaining * 1000;
   paintRest();
 };
 $('#btn-rest-skip').onclick = closeRest;
 document.querySelectorAll('[data-rest-seconds]').forEach((b) => {
   b.onclick = () => {
-    state.settings.restSeconds = Number(b.dataset.restSeconds);
+    const chosen = Number(b.dataset.restSeconds);
+    state.settings.restSeconds = chosen;
     save();
-    restRemaining = state.settings.restSeconds;
-    restPaused = false;
-    restEndAt = Date.now() + restRemaining * 1000;
-    if (!restTimer) restTimer = setInterval(tickRest, 250);
+    if (restFinished) {
+      // Repos déjà terminé : la nouvelle durée repart pour un repos complet.
+      restElapsedBase = 0;
+      reviveRest(chosen);
+      return;
+    }
+    // Le temps déjà écoulé est déduit : parti à 120 s, 30 s écoulées,
+    // toucher 60 s laisse 30 s, pas 60 s.
+    const elapsed = currentRestElapsed();
+    const remaining = chosen - elapsed;
+    if (remaining <= 0) { finishRest(); return; }
+    restRemaining = remaining;
+    if (!restPaused) restEndAt = Date.now() + remaining * 1000;
+    ensureRestTimer();
     paintRest();
   };
 });
@@ -1199,25 +1291,40 @@ function startTemplateSession(templateId) {
   openActiveSession();
 }
 
+function sessionSuggestionLabel(e) {
+  if (e && typeof e.suggestion === 'string') return e.suggestion;
+  // Séance lancée avant cette mise à jour : on recalcule depuis le programme.
+  const prog = state.program.find((x) => x.name === (e && e.name));
+  const suggestion = prog ? progressionSuggestion(prog) : null;
+  return suggestion ? suggestion.label : '';
+}
+function cleanObjective(objective) {
+  return String(objective || '').replace(/\s*·\s*Suggestion progression\s*:.*$/, '');
+}
 function renderSession() {
   const a = state.activeSession;
   if (!a) return;
   $('#session-title').innerHTML =
     esc(a.programName || state.programName) + '<span class="accent-muscu">.</span>';
-  $('#session-exercises').innerHTML = a.exercises.map((e, ei) =>
-    '<div class="sess-ex"><h3>' + esc(e.name) + '</h3>' +
-    '<div class="target">Objectif : ' + esc(e.objective) + '</div>' +
-    e.sets.map((s, si) =>
-      '<div class="setrow' + (s.done ? ' done' : '') + '">' +
+  $('#session-exercises').innerHTML = a.exercises.length ? a.exercises.map((e, ei) => {
+    const suggestion = sessionSuggestionLabel(e);
+    return '<div class="sess-ex"><div class="sess-ex-head"><h3>' + esc(e.name) + '</h3>' +
+    '<button class="remove-ex-btn" data-remove-session-ex="' + ei + '">Retirer de cette séance</button></div>' +
+    (suggestion ? '<div><span class="sess-suggestion">' + esc(suggestion) + '</span></div>' : '') +
+    '<div class="target">Objectif : ' + esc(cleanObjective(e.objective)) + '</div>' +
+    e.sets.map((set, si) =>
+      '<div class="setrow' + (set.done ? ' done' : '') + '">' +
       '<div class="n num">' + (si + 1) + '</div>' +
       '<label><input type="number" step="0.5" min="0" inputmode="decimal" placeholder="—" ' +
-        'value="' + (s.kg == null ? '' : s.kg) + '" data-kg="' + ei + ':' + si + '">kg</label>' +
+        'value="' + (set.kg == null ? '' : set.kg) + '" data-kg="' + ei + ':' + si + '">kg</label>' +
       '<label><input type="number" min="0" inputmode="numeric" placeholder="—" ' +
-        'value="' + (s.reps == null ? '' : s.reps) + '" data-reps="' + ei + ':' + si + '">' +
+        'value="' + (set.reps == null ? '' : set.reps) + '" data-reps="' + ei + ':' + si + '">' +
         (e.unit === 'sec' ? 'sec' : 'reps') + '</label>' +
       '<button class="check" data-check="' + ei + ':' + si + '" aria-label="Valider la série">✓</button>' +
-      '</div>').join('') + '</div>'
-  ).join('');
+      '</div>').join('') + '</div>';
+  }).join('')
+    : '<div class="empty">Tous les exercices ont été retirés de cette séance.<br>' +
+      'Ton programme ' + esc(state.programName) + ' reste intact pour la prochaine fois.</div>';
 
   const bind = (attr, field) => document.querySelectorAll('[' + attr + ']').forEach((inp) => {
     inp.oninput = () => {
@@ -1235,6 +1342,30 @@ function renderSession() {
       const set = exercise.sets[si];
       set.done = !set.done; save(); renderSession();
       if (set.done) startRest(exercise.name, si + 1);
+    };
+  });
+  document.querySelectorAll('[data-remove-session-ex]').forEach((b) => {
+    b.onclick = () => {
+      const session = state.activeSession;
+      if (!session) return;
+      const ei = Number(b.dataset.removeSessionEx);
+      const exercise = session.exercises[ei];
+      if (!exercise) return;
+      const doneCount = exercise.sets.filter((set) => set.done).length;
+      if (doneCount && !confirm('Retirer « ' + exercise.name + ' » de cette séance ?\n' +
+          'Ses ' + doneCount + ' série' + (doneCount > 1 ? 's' : '') +
+          ' validée' + (doneCount > 1 ? 's' : '') +
+          ' seront perdues pour cette séance.\nTon programme ' + state.programName +
+          ' ne change pas : l\u2019exercice reviendra à la prochaine séance.')) return;
+      // Retrait pour cette séance uniquement : le programme n'est pas touché,
+      // et l'exercice retiré n'entre ni dans l'historique ni dans les stats.
+      session.exercises.splice(ei, 1);
+      save(); renderSession();
+      toast('« ' + exercise.name + ' » retiré de cette séance.', 'Annuler', () => {
+        if (state.activeSession !== session) return;
+        session.exercises.splice(Math.min(ei, session.exercises.length), 0, exercise);
+        save(); renderSession();
+      });
     };
   });
 }
