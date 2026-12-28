@@ -300,17 +300,17 @@ dialog h3{margin:0 0 16px;font-size:22px;font-weight:900;font-style:italic;text-
         raccourci, nommé exactement <code>Fonte &amp; Piste Muscu</code>.
         Ajoute les actions dans cet ordre :</p>
         <ol>
-          <li><b>Obtenir le dictionnaire à partir de l’entrée</b>, avec comme entrée
-            <b>Entrée du raccourci</b>.</li>
-          <li><b>Obtenir la valeur du dictionnaire</b> pour la clé <code>dureeMinutes</code>, puis
+          <li><b>Obtenir le nombre de</b> <b>Entrée du raccourci</b>, puis
             <b>Définir une variable</b> nommée <code>Duree</code>.</li>
-          <li><b>Obtenir la valeur du dictionnaire</b> pour la clé <code>dateISO</code>, puis
-            <b>Obtenir les dates à partir de l’entrée</b>, puis <b>Définir une variable</b>
-            nommée <code>DateDebut</code>.</li>
+          <li><b>Date</b> réglée sur <b>Date actuelle</b>, puis <b>Ajuster la date</b> :
+            <b>Soustraire</b> <code>Duree</code> <b>minutes</b> à cette date, puis
+            <b>Définir une variable</b> nommée <code>DateDebut</code>.</li>
           <li><b>Enregistrer l’exercice</b> : type <b>Renforcement traditionnel</b> ;
             date <code>DateDebut</code> ; durée <code>Duree</code> en <b>minutes</b> ;
             calories et distance laissées vides.</li>
         </ol>
+        <p>L’appli envoie seulement le nombre de minutes : le raccourci calcule
+        l’heure de début en reculant d’autant depuis maintenant.</p>
         <p>Au premier envoi, iOS peut demander l’autorisation d’écrire dans Santé : accepte-la.</p>
       </div>
     </div>
@@ -564,9 +564,11 @@ $('#tab-course').onclick = () => showTab('course');
 
 /* ---------- Pont Apple Santé via Raccourcis iOS (muscu uniquement) ----------
    Une PWA Safari ne peut pas écrire directement dans HealthKit. On ouvre donc
-   un raccourci iOS avec un petit JSON en texte, à la fin des séances de muscu
-   seulement. Les courses ne sont jamais envoyées : la montre de Flo les
-   enregistre déjà dans Santé, l'appli ne doit pas créer de doublon. */
+   un raccourci iOS avec seulement le nombre de minutes en texte, à la fin des
+   séances de muscu seulement : le raccourci recule d'autant depuis maintenant
+   pour l'heure de début. Version JSON/dictionnaire abandonnée le 28/12/2026 :
+   elle plantait chez Flo malgré des actions correctes. Les courses ne sont
+   jamais envoyées : la montre de Flo les enregistre déjà dans Santé. */
 // HEALTH_BRIDGE_PURE_START
 function healthShortcutName() {
   return 'Fonte & Piste Muscu';
@@ -607,18 +609,12 @@ function sessionHealthDateISO(session) {
 }
 function buildHealthPayload(kind, item, durationMinutes) {
   if (kind !== 'muscu') return null; // course : jamais envoyée dans Santé
-  const dureeMinutes = Math.max(1, Math.round(Number(durationMinutes) || sessionHealthDuration(item)));
-  return {
-    type: 'muscu',
-    nom: item.programName || 'Habituel',
-    dureeMinutes,
-    distanceKm: null,
-    dateISO: sessionHealthDateISO(item)
-  };
+  // Texte brut : uniquement les minutes, rien d'autre à analyser côté Raccourcis.
+  return String(Math.max(1, Math.round(Number(durationMinutes) || sessionHealthDuration(item))));
 }
 function buildHealthShortcutUrl(payload, returnUrl) {
   const base = 'name=' + encodeURIComponent(healthShortcutName()) +
-    '&input=text&text=' + encodeURIComponent(JSON.stringify(payload));
+    '&input=text&text=' + encodeURIComponent(payload);
   if (returnUrl) {
     // x-callback-url : Raccourcis rouvre Fonte & Piste après l'enregistrement
     // (succès, annulation ou erreur), sans tap supplémentaire.
@@ -697,10 +693,9 @@ function openHealthDialog(kind, item) {
   if (kind !== 'muscu') return; // course : jamais envoyée dans Santé
   pendingHealth = { kind, id: item.id };
   const duration = sessionHealthDuration(item);
-  const payload = buildHealthPayload(kind, item, duration);
   const estimated = !item.durationMinutes && !item.startedAt;
   $('#health-summary').innerHTML =
-    '<b>' + esc(payload.nom) + '</b> · Musculation' +
+    '<b>' + esc(item.programName || 'Habituel') + '</b> · Musculation' +
     '<br><span style="color:var(--muted)">Raccourci : ' + esc(healthShortcutName()) +
     (estimated ? '<br>Durée estimée d’après les séries validées, modifiable ci-dessous.' : '') +
     (item.healthSentAt ? '<br>Déjà envoyé dans Santé : un nouvel envoi créerait un doublon.' : '') +
